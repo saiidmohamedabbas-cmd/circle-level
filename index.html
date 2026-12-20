@@ -784,10 +784,17 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
       (extra ? '<div class="xs mut" style="margin-top:6px">' + extra + '</div>' : '') + '</div>';
   }
 
+  function arDate(d) {
+    try {
+      return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+    } catch (e) { return d.toISOString().slice(0, 10); }
+  }
   function renderReport() {
     var R = S.report;
     var w = R.writing, sp = R.speaking;
-    var out = '<div class="card hero lvlbox"><div class="big">' + esc(R.level) + '</div>' +
+    var out = '<div class="top" style="margin-bottom:10px"><span class="xs mut">الطالب: <b style="color:var(--cream)">' + esc(R.name) + '</b></span>' +
+      '<span class="xs mut">' + esc(arDate(new Date(R.at || Date.now()))) + '</span></div>';
+    out += '<div class="card hero lvlbox"><div class="big">' + esc(R.level) + '</div>' +
       '<div class="bk">' + esc(R.levelBook) + '</div>' +
       '<p class="sm mut" style="margin:14px 0 0">' + esc(R.levelCan) + '</p>' +
       (R.beginner ? '<p class="xs mut">دي بداية السلم — الامتحان وقف عند أول مستوى.</p>'
