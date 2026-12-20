@@ -625,30 +625,49 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
       notes: notes.join(' '),
       source: 'placement-app'
     };
-    fetch(D.endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': D.key,
-        'Authorization': 'Bearer ' + D.key
-      },
-      body: JSON.stringify(payload)
-    })
-      .then(function (r) { return r.ok ? r.json().catch(function () { return {}; }) : Promise.reject(r.status); })
-      .then(function (res) {
-        var sent = (res && res.sent) || [];
-        var okCount = sent.filter(function (x) { return x && x.ok; }).length;
-        if (box) {
-          box.innerHTML = okCount >= 2
-            ? '<div class="note">' + ICON.check + ' التقرير اتبعت للدكتور سعيد ومس نور.</div>'
-            : okCount === 1
-              ? '<div class="note">التقرير وصل لواحد بس من الاتنين. دوس «انسخ التقرير» وابعته للتاني.</div>'
-              : '<div class="note">التقرير محفوظ، بس مش اتبعت على تليجرام. دوس «انسخ التقرير».</div>';
-        }
-      })
-      .catch(function () {
-        if (box) box.innerHTML = '<div class="note">النت مش سامح نبعت دلوقتي. التقرير كامل تحت — دوس «انسخ التقرير» وابعته للدكتور سعيد.</div>';
-      });
+    if (S && S.sending) return;
+    if (S) S.sending = true;
+    var body = JSON.stringify(payload);
+    function post() {
+      return fetch(D.endpoint, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': D.key,
+          'Authorization': 'Bearer ' + D.key
+        },
+        body: body
+      }).then(function (r) { return r.ok ? r.json().catch(function () { return {}; }) : Promise.reject(r.status); });
+    }
+    function ok(res) {
+      if (S) { S.sending = false; S.sent = true; save(); }
+      var sent = (res && res.sent) || [];
+      var okCount = sent.filter(function (x) { return x && x.ok; }).length;
+      if (box) {
+        box.innerHTML = okCount >= 2
+          ? '<div class="note">' + ICON.check + ' التقرير اتبعت للدكتور سعيد ومس نور.</div>'
+          : okCount === 1
+            ? '<div class="note">التقرير وصل لواحد بس من الاتنين. دوس «انسخ التقرير» وابعته للتاني.</div>'
+            : '<div class="note">التقرير محفوظ، بس مش اتبعت على تليجرام. دوس «انسخ التقرير».</div>';
+      }
+    }
+    function fail() {
+      if (S) { S.sending = false; save(); }
+      if (box) box.innerHTML = '<div class="note">النت مش سامح نبعت دلوقتي. التقرير كامل تحت — دوس «انسخ التقرير»، أو دوس «ابعت التقرير» تاني.</div>';
+    }
+    post().then(ok).catch(function () {
+      setTimeout(function () { post().then(ok).catch(fail); }, 2500);
+    });
+  }
+
+  /* the student may close the page at the writing or speaking step: send what we have */
+  function emergencySend() {
+    if (!S || S.sent || S.sending) return;
+    if (S.phase !== 'writing' && S.phase !== 'speaking' && S.phase !== 'report') return;
+    if (!S.report) { try { S.report = buildReport(); } catch (e) { return; } }
+    save();
+    sendReport(S.report);
   }
 
   var ICON = {
@@ -684,7 +703,12 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
   function renderWelcome() {
     var saved = loadSaved();
     var resumeCard = '';
-    if (saved && saved.phase && saved.phase !== 'report' && saved.name) {
+    if (saved && saved.phase === 'report' && saved.report && saved.name) {
+      resumeCard = '<div class="card soft"><h3>فيه تقرير خلص لـ ' + esc(saved.name) + '</h3>' +
+        '<p class="sm mut">' + esc(saved.report.level) + ' · ' + esc(saved.report.levelBook || '') + '</p>' +
+        '<div class="row"><button class="btn m" data-act="showreport">شوف التقرير</button>' +
+        '<button class="btn ghost" data-act="fresh">امتحان جديد</button></div></div>';
+    } else if (saved && saved.phase && saved.phase !== 'report' && saved.name) {
       resumeCard = '<div class="card soft"><h3>كمّل من عندك يا ' + esc(saved.name) + '؟</h3>' +
         '<p class="sm mut">فيه امتحان بدأته ومخلصش.</p>' +
         '<div class="row"><button class="btn m" data-act="resume">كمّل</button><button class="btn ghost" data-act="fresh">من الأول</button></div></div>';
@@ -778,7 +802,9 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
         : '<div class="note">المتصفح ده مش بيدعم التعرف على الكلام. اقرا الجملة بصوت عالي، والدرجة هتتسجل «مقاسة» في التقرير.</div>') +
       heard +
       '<div style="height:14px"></div>' +
-      '<div class="row"><button class="btn m" data-act="snext">التالي</button></div>';
+      '<div class="row"><button class="btn m" data-act="snext">التالي</button></div>' +
+      '<div style="height:10px"></div>' +
+      '<button class="btn ghost sm" data-act="skipsp" style="width:100%">تخطّي الكلام وشوف التقرير</button>';
   }
 
   function bar(name, s, extra) {
@@ -867,8 +893,11 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
       }).join('') + '</div>';
     }
 
-    out += '<div class="card soft" id="sendbox"><h3>التقرير</h3><div id="sendstate"><div class="note">بيتبعت للدكتور سعيد ومس نور…</div></div>' +
+    out += '<div class="card soft" id="sendbox"><h3>التقرير</h3><div id="sendstate">' +
+      (S.sent ? '<div class="note">' + ICON.check + ' التقرير اتبعت للدكتور سعيد ومس نور.</div>' : '<div class="note">بيتبعت للدكتور سعيد ومس نور…</div>') +
+      '</div>' +
       '<div class="row" style="margin-top:10px"><button class="btn sm ghost" data-act="copy">انسخ التقرير</button>' +
+      '<button class="btn sm ghost" data-act="send">ابعت التقرير</button>' +
       '<button class="btn sm ghost" data-act="again">امتحن تاني</button></div></div>';
 
     out += '<div class="card flat"><p class="xs mut">الامتحان بني على مادة المستويات بتاعتك: جرامر ومفردات من اختبارات الوحدات، قراءة من نصوص الوحدات، واستماع من محادثات الكورس المسجلة. المستوى بيتحدد من الاستماع والجرامر والمفردات والقراءة. الكتابة والكلام بيتقروا في التقرير ومش بينزّلوا المستوى.</p></div>';
@@ -893,6 +922,11 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
       return;
     }
     if (act === 'resume') { S = loadSaved(); resume(); return; }
+    if (act === 'showreport') {
+      S = loadSaved();
+      if (S && S.report) { S.sending = false; render(); if (!S.sent) sendReport(S.report); }
+      return;
+    }
     if (act === 'fresh') { clearSaved(); S = null; render(); return; }
     if (act === 'begin') { start(S.name); return; }
     if (act === 'play') { playItem(); return; }
@@ -903,6 +937,8 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
     if (act === 'mic') { micStart(); return; }
     if (act === 'snext') { sNext(); return; }
     if (act === 'sfinish') { toReport(); return; }
+    if (act === 'skipsp') { toReport(); return; }
+    if (act === 'send') { S.sent = false; save(); sendReport(S.report); return; }
     if (act === 'copy') { copyReport(); return; }
     if (act === 'again') { if (confirm('تمسح النتيجة وتبدأ من الأول؟')) restart(); return; }
   });
@@ -1038,8 +1074,23 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
       if (b) b.click();
     }
   });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
-  else render();
+  function boot() {
+    var saved = loadSaved();
+    if (saved && saved.phase === 'report' && saved.report && !saved.sent) {
+      S = saved;
+      if (!S.seen) S.seen = {};
+      render();
+      if (!S.sent) sendReport(S.report);
+      return;
+    }
+    render();
+  }
+  window.addEventListener('pagehide', emergencySend);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') emergencySend();
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
 
 </script>
