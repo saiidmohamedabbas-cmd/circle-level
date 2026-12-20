@@ -516,8 +516,13 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
   /* ---------- report ---------- */
   function skillStats(code) {
     var out = { listening: [0, 0], grammar: [0, 0], vocabulary: [0, 0], reading: [0, 0] };
-    S.results.forEach(function (r) {
-      if (r.band !== code) return;
+    var rows = S.results.filter(function (r) { return r.band === code; });
+    if (S.placed != null && rows.length) {
+      /* the placed band is judged on the block that got them there, not on an earlier miss */
+      var last = rows.reduce(function (m, r) { return Math.max(m, r.blk || 0); }, 0);
+      rows = rows.filter(function (r) { return (r.blk || 0) === last; });
+    }
+    rows.forEach(function (r) {
       var k = r.type;
       if (!out[k]) return;
       out[k][1]++; if (r.ok) out[k][0]++;
@@ -551,6 +556,7 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
     return {
       name: S.name, level: code, levelBook: lv.book, levelCan: lv.can,
       passed: S.placed != null, beginner: S.placed == null,
+      retried: !!(S.placed != null && (S.bands[code] || []).length > 1),
       stoppedAt: S.placed == null ? BANDS[0] : stoppedAt,
       skills: skills, weak: weak,
       writing: S.writing && S.writing.result,
@@ -797,6 +803,7 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
     out += '<div class="card hero lvlbox"><div class="big">' + esc(R.level) + '</div>' +
       '<div class="bk">' + esc(R.levelBook) + '</div>' +
       '<p class="sm mut" style="margin:14px 0 0">' + esc(R.levelCan) + '</p>' +
+      (R.retried ? '<p class="xs mut">المستوى ده عدّيته من المحاولة التانية، والدرجات اللي تحت من المحاولة اللي عدّت.</p>' : '') +
       (R.beginner ? '<p class="xs mut">دي بداية السلم — الامتحان وقف عند أول مستوى.</p>'
         : R.stoppedAt ? '<p class="xs mut">وقفت عند ' + esc(R.stoppedAt) + ' — يعني المستوى اللي فوق لسه محتاج شغل.</p>' : '') +
       '</div>';
@@ -940,7 +947,7 @@ window.CIRCLE_DATA = {"levels": [{"code": "A1.1", "book": "Interchange Intro · 
     stopAudio();
     var ok = idx === it.a;
     it.ok = ok;
-    S.results.push({ band: it.band, type: it.type, ok: ok });
+    S.results.push({ band: it.band, type: it.type, ok: ok, blk: S.blockNo || 0 });
     var opts = document.querySelectorAll('#opts .opt');
     for (var i = 0; i < opts.length; i++) {
       opts[i].disabled = true;
